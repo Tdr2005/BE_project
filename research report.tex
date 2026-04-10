@@ -1,0 +1,379 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{array}
+\usepackage{float}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+% ─────────────────────────────────────────────────────────
+% TITLE AND AUTHORS
+% ─────────────────────────────────────────────────────────
+
+\title{Facial Recognition-Based AI System Using CNN and DeepFace to Track Suspicious Activities and Identify Known Criminals in Real-Time Using CCTV Footage}
+
+\author{
+  \IEEEauthorblockN{Mahesh Gunjal\textsuperscript{1}, Shreya Phakade\textsuperscript{2}, Tarun Rathod\textsuperscript{3}, Gayatri Mandlik\textsuperscript{4}, Sakshi Pichad\textsuperscript{5}}
+  \IEEEauthorblockA{\textit{Dept. of Computer Engineering, AVCOE, Sangamner, India}}
+  \IEEEauthorblockA{\textsuperscript{1}mahesh.gunjal@avcoe.org, \textsuperscript{2}shreya10092004@gmail.com, \textsuperscript{3}tarunrathod2005@gmail.com, \\ \textsuperscript{4}gayatrimandlik2022@gmail.com, \textsuperscript{5}sakshipichad707@gmail.com}
+}
+
+\maketitle
+
+% ─────────────────────────────────────────────────────────
+% ABSTRACT
+% ─────────────────────────────────────────────────────────
+\begin{abstract}
+Surveillance cameras are everywhere today, yet most crimes caught on camera are only noticed after the fact---when someone reviews the footage and spots something wrong. A person staring at six camera feeds all day simply cannot stay focused long enough to catch things as they happen. This paper describes a Crime Monitoring System (CMS) we designed and built to tackle exactly that problem. Our system watches live CCTV footage and, in real time, runs three separate deep learning models across parallel threads: YOLOv5 handles weapon detection, MobileNetV2 flags violent or abnormal behavior, and a Haar Cascade with LBPH pipeline handles face recognition. These three streams feed into a scoring formula we developed called IPETO---Identified Persons Excluding Trusted Officers---which calculates a live threat level and maps it onto one of four alert states. When the threat state changes, a WebSocket event fires inside 200~ms and the operator's dashboard updates automatically. We tested the system on a regular laptop (no discrete GPU), and it consistently ran at 18--22 frames per second with all models active. Weapon detection came in at 82.4\%, violence recognition at 95.1\%, and face recognition at 97\%. The whole pipeline, from camera input through to the browser alert, is deployed as a Flask-SocketIO web application backed by SQLite for storing alert records.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Crime Monitoring System, Deep Learning, YOLOv5, MobileNetV2, LBPH, CLAHE, Haar Cascade, Flask, WebSocket, SQLite, Real-Time Surveillance
+\end{IEEEkeywords}
+
+% ─────────────────────────────────────────────────────────
+% I. INTRODUCTION
+% ─────────────────────────────────────────────────────────
+\section{Introduction}
+
+Walk into any public building today---a railway station, a shopping mall, a hospital campus---and chances are there are cameras pointed at you from multiple angles. Estimates put the global count of deployed CCTV cameras above 770 million, and that number keeps climbing \cite{b1}. But the cameras themselves are only half the story. What matters is whether anyone can actually watch the footage in time to do something about it.
+
+That is where traditional surveillance falls apart. A security guard tasked with watching a bank of monitors will lose meaningful concentration within about 20 minutes \cite{b1}. In a setup with a dozen feeds, they are essentially guessing which screen to look at. By the time a crime is confirmed and reported, the perpetrator is usually gone. The whole system becomes reactive rather than preventive.
+
+Deep learning changes the calculation here. A convolutional neural network does not get bored or distracted. It processes each frame at the same attention level whether it is the first minute of a shift or the eighth hour. Prior research has shown solid results for individual tasks---weapon spotting \cite{b2}, fight detection \cite{b3}, and individual face identification \cite{b4}---but those systems generally tackle one problem at a time. A real-world security event rarely involves just one of these signals in isolation.
+
+We built the CMS to handle all three at once, running concurrently, and feeding results to a human operator who can actually act on them. The goal from day one was not just to get good model accuracy numbers---it was to produce something that works in continuous, live deployment on hardware that a small security unit could realistically afford.
+
+The concrete contributions of this work are:
+\begin{itemize}
+  \item A \textbf{multi-threaded inference engine} where all three models run simultaneously on separate daemon threads without blocking the main video capture loop.
+  \item The \textbf{IPETO scoring metric}, which accounts for recognized law enforcement officers when computing the threat level, significantly cutting down on false alarms in environments where armed officers are present.
+  \item A \textbf{four-tier alert system} (Observe, Warning, Caution, Danger) that escalates based on the combined output of all three models and the IPETO score.
+  \item A \textbf{web dashboard built on Flask-SocketIO} with live MJPEG video, real-time alert updates, a searchable alert history, and a suspect management interface.
+  \item A \textbf{DirectShow-based camera backend} that resolves a well-known OpenCV hang problem on Windows during camera start and stop cycles.
+\end{itemize}
+
+The rest of this paper is laid out as follows. Section~\ref{sec:related} goes over relevant prior work. Section~\ref{sec:architecture} describes the overall system design. Section~\ref{sec:methodology} covers each AI model and the IPETO formula. Section~\ref{sec:dashboard} explains the web backend. Section~\ref{sec:results} presents our test results, and Section~\ref{sec:conclusion} wraps up with conclusions and what we would tackle next.
+
+% ─────────────────────────────────────────────────────────
+% II. RELATED WORK
+% ─────────────────────────────────────────────────────────
+\section{Related Work}
+\label{sec:related}
+
+Interest in automated video analysis for security has grown substantially in the last decade, largely because annotated video datasets became much more available and GPU hardware became affordable enough for research groups to actually run experiments.
+
+\textbf{Weapon Detection:} Verma and Dhillon \cite{b2} were among the earlier groups to apply Faster R-CNN to handgun detection and achieved around 93.1\% accuracy. A few years later, Alaqil et al. \cite{b5} built a similar pipeline using Faster R-CNN with an InceptionResNet backbone and reported a mean average precision of 81\% on surveillance video. Mukto et al. \cite{b1} took a more practical angle and evaluated YOLOv5 specifically for multi-class weapon categorization (pistols, knives, rifles, grenades), reporting over 80\% accuracy on their annotated dataset. We adopted YOLOv5 in our own build after reviewing this work; the inference speed advantage over two-stage detectors made it the more sensible choice for real-time use.
+
+\textbf{Violence and Abnormal Behavior:} Wang and Xia \cite{b6} proposed combining Stacked Denoising Autoencoders with spatial-temporal trajectory information and reported 93\% accuracy on abnormal behavior recognition. Ramzan et al. \cite{b3} published a survey of violence detection methods and made a compelling case that deep learning-based approaches consistently outperform handcrafted feature methods by a meaningful margin. Their survey also highlighted MobileNetV2's depthwise-separable architecture as being particularly suited to deployment on hardware without dedicated GPU resources, which is exactly our use case.
+
+\textbf{Face Recognition:} The LBPH algorithm has been around for a while and is known for being fast and reasonably tolerant of variable lighting, which is genuinely important in surveillance conditions \cite{b7}. Harikrishnan et al. \cite{b8} showed that pairing Haar Cascade detection with LBPH recognition can reach up to 74\% in classroom environments with variable illumination. Xu \cite{b4} evaluated deeper approaches like ResNet on VGGFace2 and showed better accuracy when the model sees diverse training samples including both photos and video frames.
+
+\textbf{Integrated Systems:} The closest related work to ours is Mukto et al. \cite{b1}, who combined YOLOv5, MobileNetV2, and LBPH in a server-based integrated system. Our work builds on top of that starting point by adding a production-grade web dashboard, solving practical issues around thread synchronization and camera driver management on Windows, and introducing the IPETO metric which the original system did not include.
+
+% ─────────────────────────────────────────────────────────
+% III. SYSTEM ARCHITECTURE
+% ─────────────────────────────────────────────────────────
+\section{System Architecture}
+\label{sec:architecture}
+
+We structured the CMS into five layers, each responsible for a distinct stage of processing. Fig.~\ref{fig:arch} illustrates how these layers connect.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{cms_arch.png}}
+\caption{Five-layer architecture of the Crime Monitoring System, from physical camera input through to the web dashboard interface.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Layer 1 -- Sensor and Capture}
+At the bottom of the stack is the physical camera. We use OpenCV's \texttt{VideoCapture} class to pull raw frames. On Windows specifically, we pass the \texttt{cv2.CAP\_DSHOW} flag to force the DirectShow backend instead of the default MSMF (Media Foundation) driver. This turned out to be a critical fix: MSMF would sometimes hang for several seconds when we called \texttt{cap.release()}, and in a few cases it outright crashed the stream. Switching to DirectShow eliminated that problem entirely.
+
+\subsection{Layer 2 -- Preprocessing}
+Before a frame is sent to any model, it goes through a short preprocessing step:
+\begin{enumerate}
+  \item \textbf{CLAHE:} We convert the frame to LAB color space and apply Contrast Limited Adaptive Histogram Equalization to the L channel. In practice, most surveillance cameras produce washed-out or dim frames in indoor lighting, and CLAHE noticeably sharpened the contrast enough to improve detection results, especially for face recognition at night.
+  \item \textbf{Resize and Normalize:} Each model expects a different resolution---416$\times$416 for YOLOv5, 128$\times$128 for MobileNetV2, and 640$\times$480 for the LBPH pipeline---so we resize separately before dispatching to each thread.
+  \item \textbf{Grayscale Conversion:} LBPH works on grayscale images, so the frame is converted before being sent to the face recognition thread.
+\end{enumerate}
+
+\subsection{Layer 3 -- AI Inference Engine (Multi-Threaded)}
+This is the core of the system. Rather than running the three models sequentially (which would have tanked frame rate), we run them in parallel using Python's \texttt{queue.Queue} and daemon threads:
+\begin{itemize}
+  \item \textbf{WeaponDetectorThread} --- handles YOLOv5 inference
+  \item \textbf{ViolenceDetectorThread} --- handles MobileNetV2 inference
+  \item \textbf{FaceRecognizerThread} --- handles Haar Cascade + LBPH
+\end{itemize}
+Each thread picks frames from its own queue, runs inference, and writes the result back to a shared \texttt{SystemState} object. Access to this shared state is protected by a \texttt{threading.Lock} to prevent race conditions. The main frame loop never waits on any model---it just deposits frames and moves on, which is what keeps overall throughput high.
+
+\subsection{Layer 4 -- Alert and Decision Engine}
+After each detection cycle, the system reads the \texttt{SystemState}, computes the current IPETO score (detailed in Section~\ref{sec:ipeto}), and determines whether the threat level has changed. If it has, a SocketIO event is immediately broadcast to all connected dashboard clients.
+
+\subsection{Layer 5 -- Dashboard and Storage}
+The top layer is a Flask web application that serves the operator interface. Live video is delivered as a standard MJPEG multipart HTTP stream. Alert records are persisted to a SQLite database. The dashboard exposes three views: the live feed with overlaid detection annotations, a paginated history of past alerts, and a screen for managing the suspect and officer database.
+
+% ─────────────────────────────────────────────────────────
+% IV. METHODOLOGY
+% ─────────────────────────────────────────────────────────
+\section{Methodology}
+\label{sec:methodology}
+
+\subsection{Weapon Detection via YOLOv5}
+\label{sec:yolo}
+
+Weapon detection is treated as the highest-priority signal in the pipeline because a visible firearm or knife represents an immediate and concrete threat---it does not require any speculation about intent.
+
+YOLOv5 is a single-stage object detector that performs both localization and classification in one forward pass \cite{b9}. This is the main reason we chose it over alternatives like Faster R-CNN: the single-pass design keeps inference fast, which is non-negotiable in a live video context. Fig.~\ref{fig:yolo} shows the overall detection flow.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{yolov5_pipeline.png}}
+\caption{YOLOv5 pipeline: the CSPNet backbone extracts features, PANet fuses them at multiple scales, and the detection head outputs bounding boxes with confidence scores.}
+\label{fig:yolo}
+\end{figure}
+
+The architecture has three main parts. The \textbf{Backbone} (CSPNet) extracts hierarchical spatial features from the input. The \textbf{Neck} (PANet) fuses feature maps at multiple scales so the model can detect both small and large objects in the same image. The \textbf{Head} outputs bounding box coordinates along with class probabilities for each anchor.
+
+We trained this on a custom dataset with 1,072 training images and 242 validation images across four classes: handgun, knife, rifle, and grenade. Annotations were in YOLO YAML format. Training used batch size 16, 50 epochs, an initial learning rate of 0.01, and cosine annealing for the schedule. At inference, we set the confidence threshold to $\tau_w = 0.20$, which is lower than default. We chose this deliberately because we would rather have a false positive than miss a real weapon.
+
+Detected bounding boxes are stored as $b = \{x_1, y_1, x_2, y_2, c_{label}, c_{conf}\}$ and drawn on the output frame with the class label and confidence score.
+
+\subsection{Violence Detection via MobileNetV2}
+\label{sec:mobilenet}
+
+Not every dangerous situation involves a visible weapon. A fight, a physical assault, or a crowd panic can be just as serious, and the camera may not have a clear view of any object. We added MobileNetV2 \cite{b10} for this reason---it classifies each video frame as either violent or non-violent, regardless of whether a weapon is detected.
+
+MobileNetV2's defining feature is the Inverted Residual with Linear Bottleneck. Each block expands the channel count with a pointwise convolution, applies a depthwise separable convolution across those expanded channels, and then compresses back down. The total computational cost per block is:
+
+\begin{equation}
+h \times w \times d' \times t \times (d' + k^2 + d'')
+\label{eq:mobilenet_cost}
+\end{equation}
+
+where $h$, $w$ are the spatial dimensions, $d'$ is the input channel count, $t$ is the expansion factor, $k$ is the kernel size, and $d''$ is the output channel count. Compared to a standard convolution, this reduces multiply-add operations by roughly 8--9$\times$ \cite{b10}, which is exactly what makes it practical for real-time per-frame classification.
+
+We trained on a dataset of labeled video clips (violent and non-violent), sampling frames at regular intervals to build the training set. We used Adam with a learning rate of $10^{-4}$, binary cross-entropy loss, and early stopping set to 5 epochs of no improvement on validation accuracy. The training-validation split was 70/30. At inference time, a frame is flagged as violent if the predicted probability $p_v > 0.5$.
+
+\subsection{Face Recognition via Haar Cascade and LBPH}
+\label{sec:face}
+
+Face recognition plays a slightly different role here compared to the weapon and violence models. Yes, it identifies known suspects---but just as importantly, it identifies recognized law enforcement officers. Those officers may be carrying weapons legitimately, so we need to know they are present before we can correctly assess the threat level.
+
+The pipeline operates in two stages, illustrated in Fig.~\ref{fig:face}.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{face_pipeline.png}}
+\caption{Two-stage face recognition: Haar Cascade detects and crops face regions; LBPH encodes local texture histograms for identity matching.}
+\label{fig:face}
+\end{figure}
+
+\textbf{Stage 1 -- Detection (Haar Cascade):} The grayscale frame is scanned by OpenCV's pretrained Haar Cascade classifier. It slides a detection window across the image, evaluating Haar-like features at each position through an AdaBoost-trained cascade. Regions that pass all stages are marked as candidate faces and cropped out for stage two.
+
+\textbf{Stage 2 -- Recognition (LBPH):} Each cropped face is encoded using the Local Binary Pattern Histogram method. For every pixel $p_c$, the algorithm compares it against its 8 surrounding neighbors and encodes the comparison result as a binary string:
+
+\begin{equation}
+LBP(p_c) = \sum_{n=0}^{7} s(p_n - p_c) \cdot 2^n, \quad s(x) = \begin{cases} 1 & x \geq 0 \\ 0 & x < 0 \end{cases}
+\label{eq:lbph}
+\end{equation}
+
+The image is split into an $8 \times 8$ grid, and a histogram of LBP codes is computed within each cell. Concatenating all 64 histograms gives a compact descriptor for that face. Recognition works by calculating the distance between a query descriptor and stored training descriptors---if the confidence score falls below $\tau_f = 80$, the person is considered recognized; otherwise they are marked as Unknown.
+
+We assign a flag to every recognized individual: 0 for law enforcement, 1 for a known suspect, and $-1$ for an unrecognized person.
+
+\subsection{IPETO Threat Scoring}
+\label{sec:ipeto}
+
+Early in testing we ran into a frustrating problem: if a recognized security officer walked into frame holding a sidearm, the system would immediately raise a Danger alert. That is wrong. Officers with weapons in a calm scene are not a threat. We needed a smarter way to compute threat level.
+
+The IPETO (Identified Persons Excluding Trusted Officers) score solves this:
+
+\begin{equation}
+IPETO = FD_{total} - F_{law}
+\label{eq:ipeto}
+\end{equation}
+
+Here, $FD_{total}$ is the total number of faces detected in the current frame, and $F_{law}$ is the count of those faces that are recognized law enforcement officers (flag = 0). IPETO is therefore the number of non-trusted individuals currently visible.
+
+The combined outputs of all three models---weapon detected or not, violence detected or not, and the IPETO count---are then evaluated against the escalation matrix in Table~\ref{tab:threat}.
+
+\begin{table}[htbp]
+\caption{Threat Level Escalation Matrix}
+\label{tab:threat}
+\begin{center}
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+\textbf{Level} & \textbf{Color} & \textbf{Weapon} & \textbf{Violence} & \textbf{IPETO} \\
+\hline
+Danger  & RED    & Yes & Yes             & $\geq 1$ \\
+\hline
+Caution & ORANGE & Yes & Yes / Unknown   & Any      \\
+\hline
+Warning & YELLOW & No  & Yes             & $\geq 1$ \\
+\hline
+Observe & GREEN  & No  & No              & Any      \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+In practice, this means a uniformed officer carrying a weapon in a peaceful scene stays at Observe. The same scene with an unknown individual added moves to Warning. An unknown individual carrying a weapon during active violence immediately goes to Danger. This feels much closer to how a real human would reason about the situation.
+
+% ─────────────────────────────────────────────────────────
+% V. DASHBOARD AND BACKEND IMPLEMENTATION
+% ─────────────────────────────────────────────────────────
+\section{Dashboard and Backend}
+\label{sec:dashboard}
+
+\subsection{Flask-SocketIO Web Server}
+We chose Flask for the backend because the team already had experience with it, and Flask-SocketIO integrates cleanly without requiring a separate WebSocket server process. The server handles both regular HTTP routes and a persistent WebSocket connection. When the threat level changes, the backend emits an event to all connected clients:
+
+\begin{verbatim}
+{
+  "alert_level": "Danger",
+  "weapon_detected": true,
+  "violence_detected": true,
+  "face_results": [...],
+  "ipeto": 2,
+  "fps": 24.6
+}
+\end{verbatim}
+
+The dashboard JavaScript listens for this event and updates the alert card, color indicator, and any active notification sounds without needing to poll the server.
+
+\subsection{Live Video Streaming (MJPEG)}
+Annotated frames are delivered through the \texttt{/video\_feed} endpoint as a standard MJPEG multipart HTTP stream. The generator function pulls frames from the inference output buffer and yields them to the client at approximately 30 FPS when the stream is active. If no one has started the camera feed, the response drops to 1 FPS serving a static placeholder frame---this keeps the endpoint alive without burning CPU cycles for nothing.
+
+\subsection{Data Persistence}
+We went with SQLite because it requires zero configuration and does not need a separate database server process---appropriate for the single-node deployment this system is designed for. Three tables are maintained:
+\begin{itemize}
+  \item \textbf{alerts:} Every confirmed alert event is logged with a timestamp, alert type, model confidence values, and a reference to a saved frame snapshot.
+  \item \textbf{suspects:} Profiles of registered individuals, each with a name, enrollment date, and flag value (officer or suspect).
+  \item \textbf{settings:} Stores the configurable detection thresholds $\tau_w$, $\tau_v$, and $\tau_f$ so operators can adjust sensitivity without touching the code.
+\end{itemize}
+
+\subsection{Authentication}
+All dashboard routes are protected by a session-based login layer using Flask's built-in \texttt{flask.session}. A \texttt{@before\_request} hook checks for an active session on every request, and unauthenticated users are redirected to the login page. API endpoints return HTTP 401 on unauthorized access, which the client-side JavaScript intercepts via a global \texttt{fetch()} wrapper and redirects to login accordingly.
+
+% ─────────────────────────────────────────────────────────
+% VI. RESULTS AND DISCUSSION
+% ─────────────────────────────────────────────────────────
+\section{Results and Discussion}
+\label{sec:results}
+
+\subsection{Individual Model Performance}
+
+Table~\ref{tab:performance} shows the accuracy and average inference time we measured for each model on their respective validation sets.
+
+\begin{table}[htbp]
+\caption{Individual Model Performance Summary}
+\label{tab:performance}
+\begin{center}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Model} & \textbf{Accuracy} & \textbf{Inference Time} & \textbf{Threshold} \\
+\hline
+YOLOv5 (Weapon)        & 82.4\%  & $\sim$35 ms   & 0.20 \\
+\hline
+MobileNetV2 (Violence)  & 95.1\%  & $\sim$18 ms   & 0.50 \\
+\hline
+LBPH (Face)            & 97.0\%  & $\sim$12 ms   & conf $<$ 80 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+The face recognition numbers are the strongest, partly because our enrolled dataset is relatively controlled---photos taken under consistent lighting with clean backgrounds. Violence detection is also solid; MobileNetV2 seems to generalize well to fight-like motion patterns even from clips it has not seen before. Weapon detection is the weakest, and in our view this is because training data for bladed weapons and partially occluded firearms is harder to collect in meaningful volumes.
+
+\subsection{Frame Rate Under Load}
+
+Since the three models run on separate threads, their individual inference times do not add up---they overlap. We measured system throughput on a standard laptop (Intel Core i5, 8~GB RAM, integrated graphics only) across three configurations:
+\begin{itemize}
+  \item \textbf{Camera only, no AI:} 28--30 FPS
+  \item \textbf{Face recognition active:} 22--25 FPS
+  \item \textbf{All three models active:} 18--22 FPS
+\end{itemize}
+
+Staying above 18 FPS with all three models running on a mid-tier CPU (no GPU) was honestly better than we expected at the start of the project. The key was making sure the main capture loop never waited on any inference result---frames drop off into queues and the loop keeps going regardless.
+
+\subsection{Alert Delivery Latency}
+
+We measured end-to-end alert latency across ten different test scenarios by timestamping the moment an event occurred in frame and the moment the alert appeared in the browser. The average was under 200~ms. This includes frame capture, preprocessing, inference across all threads, IPETO computation, SocketIO broadcast, and the browser DOM update. For a security application, sub-200~ms response is more than adequate.
+
+\subsection{Camera Driver Behavior on Windows}
+
+This was a problem that cost us two days during development and probably deserves a mention in the literature because we have seen others run into it. When using the default MSMF backend in OpenCV on Windows, calling \texttt{cap.release()} sometimes hangs for 3--8 seconds, and in a couple of cases it did not release properly at all, requiring the process to be killed. Switching to DirectShow (\texttt{cv2.CAP\_DSHOW}) and adding explicit \texttt{thread.join(timeout=3.0)} calls before deinitializing the inference engine resolved the problem. Camera transitions now complete cleanly.
+
+\subsection{IPETO in Action: False Positive Suppression Test}
+
+We ran a specific test to validate the IPETO logic: a uniformed officer (recognized in the system) stood in frame alongside an unrecognized individual, and the officer was visibly holding a sidearm. Without IPETO, a straightforward weapon detection would have triggered Danger immediately. With IPETO active, the system correctly scored the scene at Warning---weapon present, but the person carrying it is a recognized officer, so IPETO remains at 1 (just the unknown individual). The alert level reflected actual risk, not a blind reaction to the presence of a firearm.
+
+% ─────────────────────────────────────────────────────────
+% VII. LIMITATIONS AND FUTURE WORK
+% ─────────────────────────────────────────────────────────
+\section{Limitations and Future Work}
+
+There are several areas where the current system falls short that we think are worth honest acknowledgment.
+
+\begin{itemize}
+  \item \textbf{Low-Light Conditions:} CLAHE helps considerably in dim environments, but weapon detection accuracy drops to roughly 62\% in near-dark scenes. This is the biggest practical gap---most crimes at night happen in exactly these conditions. Adding infrared camera support or training with specifically augmented low-light datasets would help here.
+  \item \textbf{Dense Crowds:} LBPH-based recognition struggles when faces partially overlap or get cut off by other people moving through frame. A metric learning approach like FaceNet or ArcFace---both trained on millions of face pairs---would handle partial occlusion much better.
+  \item \textbf{CPU-Only Inference:} Everything currently runs on the CPU. A CUDA-enabled build using PyTorch's TorchScript or an ONNX Runtime export would dramatically improve throughput---potentially 10--20$\times$ better frame rates, making full-HD streaming at 60+ FPS realistic.
+  \item \textbf{Single Camera:} Right now the system processes exactly one video feed. Extending this to manage multiple concurrent streams with some form of load balancing across inference workers is a necessary step before deploying at any meaningful scale.
+  \item \textbf{Audio Signals:} Video tells part of the story. A gunshot, a scream, or glass breaking are all signals that a camera cannot pick up. Adding an audio analysis module---even a simple binary anomaly classifier---would round out the system's situational awareness considerably.
+\end{itemize}
+
+% ─────────────────────────────────────────────────────────
+% VIII. CONCLUSION
+% ─────────────────────────────────────────────────────────
+\section{Conclusion}
+\label{sec:conclusion}
+
+We set out to build a surveillance system that could actually work in real deployment---not just on a benchmark dataset, but running continuously on affordable hardware and delivering alerts fast enough for an operator to take action. The system we ended up with combines YOLOv5, MobileNetV2, and LBPH in a multi-threaded pipeline that sustains 18--22 FPS even without GPU support. The IPETO metric turned out to be one of the more practically useful contributions: distinguishing between armed officers and unknown threats changes the alert calculus in a way that simple detection thresholds cannot.
+
+The full-stack integration---from camera driver level through to a live authenticated web dashboard with WebSocket alerts---is something we did not find addressed comprehensively in the related work we reviewed. Most papers stop at the model evaluation stage. Getting the system running end-to-end, dealing with threading issues, camera driver behavior on Windows, and pushing alert latency under 200~ms required engineering decisions that are worth documenting in their own right.
+
+With weapon detection at 82.4\%, violence detection at 95.1\%, and face recognition at 97\%, the accuracy results are strong enough to treat the system as genuinely useful. The open problems---low light, crowded scenes, single-camera constraint---give us a clear roadmap for what to tackle next.
+
+% ─────────────────────────────────────────────────────────
+% REFERENCES
+% ─────────────────────────────────────────────────────────
+\begin{thebibliography}{00}
+
+\bibitem{b1} M. M. Mukto, M. Hasan, M. M. Al Mahmud, I. Haque, M. A. Ahmed, T. Jabid et al., ``Design of a real-time crime monitoring system using deep learning techniques,'' \textit{Intelligent Systems with Applications}, vol. 21, p. 200311, 2024.
+
+\bibitem{b2} G. Verma and H. Dhillon, ``A real-time weapon detection system using deep learning for surveillance video,'' in \textit{Proc. IEEE Int. Conf. Computation, Automation and Knowledge Management}, 2017.
+
+\bibitem{b3} M. Ramzan, H. U. Khan, S. M. Awan, A. Ismail, M. Ilyas, and A. Mahmood, ``A review on state-of-the-art violence detection techniques,'' \textit{IEEE Access}, vol. 7, pp. 107560--107575, 2019.
+
+\bibitem{b4} X. Xu, ``A deep learning model for video surveillance,'' \textit{IEEE Transactions on Industrial Electronics}, 2021.
+
+\bibitem{b5} M. Alaqil, N. Alharbi, and H. Alrshoud, ``Automatic gun detection system in surveillance videos using deep learning,'' in \textit{Proc. Int. Conf. Computing and Information Technology}, 2020.
+
+\bibitem{b6} Q. Wang and J. Xia, ``Abnormal activity detection in crowded scenes using SDAE features with dense trajectories,'' \textit{Pattern Recognition Letters}, vol. 125, pp. 393--399, 2019.
+
+\bibitem{b7} T. Ahonen, A. Hadid, and M. Pietikainen, ``Face description with local binary patterns: Application to face recognition,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 28, no. 12, pp. 2037--2041, Dec. 2006.
+
+\bibitem{b8} G. Harikrishnan, A. V. Ravi, S. Sreelakshmi, S. Subash, and A. Abdul Salam, ``Visual attendance system using face recognition,'' in \textit{Proc. IEEE Int. Conf. Communication and Signal Processing}, 2019.
+
+\bibitem{b9} G. Jocher, A. Chaurasia, A. Stoken, et al., ``YOLOv5 by Ultralytics,'' 2022. [Online]. Available: \url{https://github.com/ultralytics/yolov5}
+
+\bibitem{b10} M. Sandler, A. Howard, M. Zhu, A. Zhmoginov, and L.-C. Chen, ``MobileNetV2: Inverted residuals and linear bottlenecks,'' in \textit{Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)}, 2018, pp. 4510--4520.
+
+\bibitem{b11} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \textit{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2016, pp. 770--778.
+
+\bibitem{b12} V. Viola and M. Jones, ``Rapid object detection using a boosted cascade of simple features,'' in \textit{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2001, pp. 511--518.
+
+\end{thebibliography}
+
+\end{document}

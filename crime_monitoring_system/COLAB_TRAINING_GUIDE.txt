@@ -1,0 +1,159 @@
+================================================================================
+         GOOGLE COLAB TRAINING NOTEBOOK - COPY AND PASTE INTO COLAB
+================================================================================
+
+Below are ready-to-use code cells for Google Colab.
+Copy each section into a separate Colab code cell and run them in order.
+
+
+================================================================================
+CELL 1: Mount Google Drive
+================================================================================
+
+from google.colab import drive
+drive.mount('/content/drive')
+
+
+================================================================================
+CELL 2: Clone / Upload Project to Colab
+================================================================================
+
+# Option A: If your project is on GitHub
+# !git clone https://github.com/your-repo/crime_monitoring_system.git
+# %cd crime_monitoring_system
+
+# Option B: Upload project as ZIP to Drive, then extract
+# !unzip "/content/drive/MyDrive/crime_monitoring_system.zip" -d /content/
+# %cd /content/crime_monitoring_system
+
+# Option C: Upload directly (simplest)
+# Just upload the crime_monitoring_system folder to Colab's file browser
+# Then run:
+# %cd /content/crime_monitoring_system
+
+
+================================================================================
+CELL 3: Install Dependencies
+================================================================================
+
+!pip install flask flask-socketio opencv-python opencv-contrib-python \
+    ultralytics torch torchvision tensorflow scikit-learn \
+    numpy pandas Pillow pyyaml matplotlib
+
+
+================================================================================
+CELL 4: Setup Drive Dataset Paths
+================================================================================
+
+# Make sure you uploaded datasets to Drive in this structure:
+#   My Drive / CMS_Datasets / weapons/   (images + labels)
+#   My Drive / CMS_Datasets / violence/  (violent + nonviolent)
+#   My Drive / CMS_Datasets / faces/     (person folders)
+
+!python dataset_setup.py --source drive \
+    --drive-root "/content/drive/MyDrive/CMS_Datasets" \
+    --copy
+
+# NOTE: --copy is RECOMMENDED because it copies data from Drive to 
+#        Colab's local SSD which is 10-50x FASTER for training.
+#        Without --copy, it creates symlinks (saves disk space but slower).
+
+
+================================================================================
+CELL 5: Verify Datasets
+================================================================================
+
+!python dataset_setup.py --source verify
+
+
+================================================================================
+CELL 6: Train All Models
+================================================================================
+
+!python train_all.py
+
+
+================================================================================
+CELL 7: (Alternative) Train Models One by One
+================================================================================
+
+# Weapon Detector (YOLOv5): ~10-30 min depending on GPU
+!python train_alg2_yolo.py
+
+# Violence Detector (MobileNetV2): ~5-15 min
+!python train_alg3_mobilenet.py
+
+# Face Recognizer (LBPH): ~1-2 min
+!python train_alg4_lbph.py
+
+
+================================================================================
+CELL 8: Save Trained Models BACK to Drive
+================================================================================
+
+import shutil
+import os
+
+# Create output folder on Drive
+drive_models = "/content/drive/MyDrive/CMS_Datasets/trained_models"
+os.makedirs(drive_models, exist_ok=True)
+
+# Copy all trained model files to Drive for safekeeping
+for model_file in ["weapon_detector.pt", "violence_model.h5",
+                    "violence_best.h5", "recognizer.yml", "face_labels.json"]:
+    src = f"models/{model_file}"
+    if os.path.exists(src):
+        shutil.copy(src, f"{drive_models}/{model_file}")
+        print(f"Saved: {model_file} → Drive")
+    else:
+        print(f"Not found (not trained yet?): {model_file}")
+
+print("\nAll models saved to Drive! Safe from Colab session timeout.")
+
+
+================================================================================
+CELL 9: (Optional) Test Quick Inference
+================================================================================
+
+from core_inference import CMSEngine
+import cv2
+
+engine = CMSEngine(source=0, skip_models=False)
+snap = engine.get_alert_snapshot()
+print("Alert Level:", snap["alert_level"])
+print("Weapon Detected:", snap["weapon_detected"])
+print("Violence Detected:", snap["violence_detected"])
+engine.stop()
+
+
+================================================================================
+NOTES ON STORAGE STRATEGIES
+================================================================================
+
+STRATEGY 1: SYMLINK (--link, default)
+  - Creates a shortcut from datasets/ → Drive folder
+  - Pros: No extra disk usage, dataset stays on Drive
+  - Cons: Slower training (Drive I/O is 5-10 MB/s)
+  - Best for: Large datasets that won't fit on Colab disk
+
+STRATEGY 2: COPY (--copy, RECOMMENDED)
+  - Copies entire dataset from Drive → Colab local SSD
+  - Pros: MUCH faster training (local SSD is 500+ MB/s)
+  - Cons: Uses Colab disk space (107 GB free on standard)
+  - Best for: Datasets under 10 GB (covers all our datasets)
+
+STRATEGY 3: KAGGLE API
+  - Downloads directly from Kaggle to Colab
+  - Pros: No Drive upload needed
+  - Cons: Need Kaggle API key, downloads every session
+  - Setup: !pip install kaggle
+           Upload kaggle.json to Colab
+           !python dataset_setup.py --source kaggle
+
+RECOMMENDATION:
+  → Upload datasets to Drive ONCE
+  → Use --copy every Colab session (takes 1-2 min)
+  → Save trained models back to Drive (Cell 8 above)
+  → This way you never lose data even if Colab disconnects
+
+================================================================================

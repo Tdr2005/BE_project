@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CMS — Crime Monitoring System</title>
+  <meta name="description"
+    content="Real-Time Crime Monitoring System with AI-powered weapon, violence, and face detection." />
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔒</text></svg>" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <!-- Socket.IO -->
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+</head>
+
+<body>
+
+  <div id="app">
+
+    <!-- ════════════════════════════════════
+       SIDEBAR
+  ════════════════════════════════════ -->
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <div class="logo-icon">🔒</div>
+        <div>
+          <div class="logo-text">CrimeWatch</div>
+          <div class="logo-sub">Monitor System v1.0</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Surveillance</div>
+        <div class="nav-item active" data-route="#dashboard">
+          <span class="nav-icon">📡</span> Live Dashboard
+        </div>
+        <div class="nav-item" data-route="#alerts">
+          <span class="nav-icon">🔔</span> Alert History
+          <span class="nav-badge" id="sidebar-alert-count">0</span>
+        </div>
+
+        <div class="nav-section-label">Management</div>
+        <div class="nav-item" data-route="#suspects">
+          <span class="nav-icon">👤</span> Suspects
+        </div>
+        <div class="nav-item" data-route="#training">
+          <span class="nav-icon">🤖</span> Model Training
+        </div>
+
+        <div class="nav-section-label">System</div>
+        <div class="nav-item" data-route="#status">
+          <span class="nav-icon">📊</span> System Status
+        </div>
+        <div class="nav-item" data-route="#settings">
+          <span class="nav-icon">⚙️</span> Settings
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill">
+          <div class="status-dot" id="status-dot"></div>
+          <div>
+            <div class="text-sm font-bold" id="status-text">Connecting…</div>
+            <div class="text-xs text-muted">AI Engine</div>
+          </div>
+        </div>
+        <button onclick="logoutCMS()"
+          style="margin-top:8px;width:100%;padding:8px;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text-muted);font-size:.78rem;font-weight:600;cursor:pointer;transition:all .15s;"
+          onmouseover="this.style.borderColor='var(--danger)';this.style.color='var(--danger)'"
+          onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-muted)'">
+          🚪 Sign Out
+        </button>
+      </div>
+    </aside>
+
+    <!-- ════════════════════════════════════
+       MAIN CONTENT
+  ════════════════════════════════════ -->
+    <div class="main-content" id="main-content-wrap">
+
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <button class="topbar-btn" onclick="toggleSidebar()" title="Toggle Menu">☰</button>
+        <div>
+          <div class="topbar-title" id="topbar-title">Live Dashboard</div>
+          <div class="topbar-sub text-xs" id="topbar-sub">Real-time surveillance feed & alerts</div>
+        </div>
+        <div class="topbar-spacer"></div>
+        <div class="topbar-time font-mono" id="topbar-clock">00:00:00</div>
+        <span class="alert-badge-top Observe" id="alert-badge-top">Observe</span>
+        <button class="topbar-btn" onclick="loadAlertHistory()" title="Refresh">↻</button>
+      </header>
+
+      <!-- PAGE AREA -->
+      <main class="page-content">
+
+        <!-- ══════════════════════════════
+           PAGE: LIVE DASHBOARD
+      ══════════════════════════════ -->
+        <div class="page active" id="page-dashboard">
+          <div class="page-header flex items-center justify-between">
+            <div>
+              <h1>Live Dashboard</h1>
+              <p>Real-time surveillance stream with AI detection overlay</p>
+            </div>
+            <div class="flex gap-2">
+              <button class="btn btn-primary btn-sm" id="btn-stream-toggle" onclick="toggleStream()">▶ Start
+                Stream</button>
+              <button class="btn btn-ghost btn-sm" onclick="navigate('#training')">🤖 Train Models</button>
+            </div>
+          </div>
+
+          <!-- Stats row -->
+          <div class="section grid-4">
+            <div class="stat-card info">
+              <div class="stat-icon">📸</div>
+              <div class="stat-value" id="dash-fps">0.0</div>
+              <div class="stat-label">Frames / sec</div>
+            </div>
+            <div class="stat-card success">
+              <div class="stat-icon">🎥</div>
+              <div class="stat-value" id="dash-frames">0</div>
+              <div class="stat-label">Total Frames</div>
+            </div>
+            <div class="stat-card danger">
+              <div class="stat-icon">👥</div>
+              <div class="stat-value" id="dash-faces">0</div>
+              <div class="stat-label">Faces in Frame</div>
+            </div>
+            <div class="stat-card caution">
+              <div class="stat-icon">⚡</div>
+              <div class="stat-value" id="dash-ipeto">0</div>
+              <div class="stat-label">IPETO Count</div>
+            </div>
+          </div>
+
+          <!-- Feed + panels -->
+          <div class="section" style="display:grid;grid-template-columns:1fr 320px;gap:16px">
+
+            <!-- Live Feed -->
+            <div>
+              <div class="card-title">LIVE FEED</div>
+              <div class="feed-container">
+                <img id="live-feed-img" src="" alt="Live Feed"
+                  style="width:100%;height:100%;object-fit:cover;background:#0d0d14" />
+                <div class="feed-overlay">
+                  <div class="feed-corner tl"></div>
+                  <div class="feed-corner tr"></div>
+                  <div class="feed-corner bl"></div>
+                  <div class="feed-corner br"></div>
+                </div>
+                <div class="feed-badge"><span class="live-dot"></span>LIVE</div>
+                <div class="feed-fps" id="feed-fps-badge">0.0 FPS</div>
+                <div class="feed-alert-bar" id="feed-alert-bar" style="color:var(--observe)">⚡ OBSERVE</div>
+              </div>
+            </div>
+
+            <!-- Right panel -->
+            <div style="display:flex;flex-direction:column;gap:16px">
+
+              <!-- Detection cards -->
+              <div class="card" id="card-wd">
+                <div class="card-title">WEAPON DETECTION</div>
+                <div class="flex items-center justify-between">
+                  <div class="detect-indicator text-sm font-bold" style="color:var(--observe)">✓ Clear</div>
+                  <div class="text-xs text-muted">Confidence: <span id="wd-conf">0%</span></div>
+                </div>
+                <div class="progress-wrap mt-2">
+                  <div class="progress-bar" id="wd-progress" style="width:0%"></div>
+                </div>
+              </div>
+
+              <div class="card" id="card-abd">
+                <div class="card-title">VIOLENCE DETECTION</div>
+                <div class="flex items-center justify-between">
+                  <div class="detect-indicator text-sm font-bold" style="color:var(--observe)">✓ Clear</div>
+                  <div class="text-xs text-muted">Confidence: <span id="abd-conf">0%</span></div>
+                </div>
+                <div class="progress-wrap mt-2">
+                  <div class="progress-bar" id="abd-progress" style="width:0%"></div>
+                </div>
+              </div>
+
+              <!-- Suspect in frame -->
+              <div class="card" style="flex:1">
+                <div class="card-title">SUSPECTS IN FRAME</div>
+                <div id="dash-suspect-list">
+                  <div class="text-sm text-muted" style="text-align:center;padding:12px">No suspects detected</div>
+                </div>
+              </div>
+
+              <!-- Live event feed -->
+              <div class="card" style="flex:1">
+                <div class="card-title">RECENT EVENTS</div>
+                <div id="live-events">
+                  <div class="empty-state">
+                    <div class="empty-icon">🔍</div>
+                    <div class="empty-title">Monitoring…</div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div><!-- /dashboard -->
+
+
+        <!-- ══════════════════════════════
+           PAGE: ALERT HISTORY
+      ══════════════════════════════ -->
+        <div class="page" id="page-alerts">
+          <div class="page-header flex items-center justify-between">
+            <div>
+              <h1>Alert History</h1>
+              <p>All triggered events — total <span id="alert-total" class="font-bold">0</span> alerts</p>
+            </div>
+            <div class="flex gap-2">
+              <button class="btn btn-ghost btn-sm" onclick="exportAlerts()">⬇ Export CSV</button>
+              <button class="btn btn-ghost btn-sm" onclick="loadAlertHistory()">↻ Refresh</button>
+            </div>
+          </div>
+
+          <!-- Filters -->
+          <div class="section flex gap-2 flex-wrap">
+            <div class="tabs">
+              <button class="tab-btn active filter-btn" data-filter="All" onclick="filterAlerts('All')">All</button>
+              <button class="tab-btn filter-btn" data-filter="Danger" onclick="filterAlerts('Danger')">🔴
+                Danger</button>
+              <button class="tab-btn filter-btn" data-filter="Caution" onclick="filterAlerts('Caution')">🟠
+                Caution</button>
+              <button class="tab-btn filter-btn" data-filter="Warning" onclick="filterAlerts('Warning')">🟡
+                Warning</button>
+              <button class="tab-btn filter-btn" data-filter="Observe" onclick="filterAlerts('Observe')">🟢
+                Observe</button>
+            </div>
+          </div>
+
+          <div class="card" style="padding:0">
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Alert Level</th>
+                    <th>Weapon</th>
+                    <th>Violence</th>
+                    <th>IPETO</th>
+                    <th>FPS</th>
+                    <th>Frames</th>
+                  </tr>
+                </thead>
+                <tbody id="alert-tbody">
+                  <tr>
+                    <td colspan="7">
+                      <div class="empty-state">
+                        <div class="empty-icon">📋</div>
+                        <div class="empty-title">Loading…</div>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /alerts -->
+
+
+        <!-- ══════════════════════════════
+           PAGE: SUSPECT MANAGEMENT
+      ══════════════════════════════ -->
+        <div class="page" id="page-suspects">
+          <div class="page-header flex items-center justify-between">
+            <div>
+              <h1>Suspect Management</h1>
+              <p>Known persons recognized by the LBPH face recognizer</p>
+            </div>
+            <div class="flex gap-2">
+              <button class="btn btn-danger btn-sm" onclick="openAddSuspectModal()">+ Add Suspect</button>
+              <button class="btn btn-success btn-sm" onclick="openAddLawModal()">+ Add Law Enforcer</button>
+            </div>
+          </div>
+
+          <!-- Summary row -->
+          <div class="section grid-3">
+            <div class="stat-card danger">
+              <div class="stat-icon">🚨</div>
+              <div class="stat-value" id="suspect-count">0</div>
+              <div class="stat-label">Active Suspects</div>
+            </div>
+            <div class="stat-card success">
+              <div class="stat-icon">🛡</div>
+              <div class="stat-value" id="law-count">0</div>
+              <div class="stat-label">Law Enforcers</div>
+            </div>
+            <div class="stat-card info">
+              <div class="stat-icon">❓</div>
+              <div class="stat-value" id="unknown-count">0</div>
+              <div class="stat-label">Unknown Faces</div>
+            </div>
+          </div>
+
+          <div class="card-title">DETECTED IDENTITIES</div>
+          <div class="grid-auto" id="suspect-grid">
+            <div class="empty-state" style="grid-column:1/-1">
+              <div class="empty-icon">👤</div>
+              <div class="empty-title">No faces detected yet</div>
+              <div class="empty-sub">Start the stream and let the system detect faces</div>
+            </div>
+          </div>
+
+          <!-- Known Identities (from face_labels.json) -->
+          <div class="mt-6">
+            <div class="page-header">
+              <h1 style="font-size:1.1rem">Training Database</h1>
+              <p>Persons enrolled in the LBPH face recognizer</p>
+            </div>
+            <div class="card" style="padding:0">
+              <div class="table-wrap">
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th>Person ID</th>
+                      <th>Name</th>
+                      <th>Role</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="db-tbody">
+                    <tr>
+                      <td colspan="4">
+                        <div class="empty-state">
+                          <div class="empty-title">Loading database…</div>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div><!-- /suspects -->
+
+
+        <!-- ══════════════════════════════
+           PAGE: MODEL TRAINING
+      ══════════════════════════════ -->
+        <div class="page" id="page-training">
+          <div class="page-header">
+            <h1>Model Training</h1>
+            <p>Trigger AI model training pipelines and monitor progress</p>
+          </div>
+
+          <!-- Training cards -->
+          <div class="section grid-3">
+            <div class="card">
+              <div class="stat-icon">🎯</div>
+              <div class="card-title" style="margin-top:8px">Algorithm 2 — YOLOv5</div>
+              <div class="text-sm text-secondary mb-4">Weapon detection — handguns, knives</div>
+              <div class="flex gap-2 flex-wrap">
+                <span class="badge badge-info">img_size=416</span>
+                <span class="badge badge-info">batch=16</span>
+                <span class="badge badge-info">epochs=50</span>
+                <span class="badge badge-info">SGD lr=0.01</span>
+              </div>
+              <div class="mt-4 text-xs text-muted">Output: <span class="font-mono">models/weapon_detector.pt</span>
+              </div>
+            </div>
+            <div class="card">
+              <div class="stat-icon">⚡</div>
+              <div class="card-title" style="margin-top:8px">Algorithm 3 — MobileNetV2</div>
+              <div class="text-sm text-secondary mb-4">Violence/abnormal behavior detection</div>
+              <div class="flex gap-2 flex-wrap">
+                <span class="badge badge-info">128×128</span>
+                <span class="badge badge-info">Adam lr=1e-4</span>
+                <span class="badge badge-info">epochs=20</span>
+                <span class="badge badge-info">EarlyStopping</span>
+              </div>
+              <div class="mt-4 text-xs text-muted">Output: <span class="font-mono">models/violence_model.h5</span></div>
+            </div>
+            <div class="card">
+              <div class="stat-icon">👤</div>
+              <div class="card-title" style="margin-top:8px">Algorithm 4 — LBPH</div>
+              <div class="text-sm text-secondary mb-4">Face recognition — suspects & law</div>
+              <div class="flex gap-2 flex-wrap">
+                <span class="badge badge-success">✓ Trained</span>
+                <span class="badge badge-info">Haar Cascade</span>
+                <span class="badge badge-info">LBPH</span>
+              </div>
+              <div class="mt-4 text-xs text-muted">Output: <span class="font-mono">models/recognizer.yml</span></div>
+            </div>
+          </div>
+
+          <!-- Train button + log -->
+          <div class="card section">
+            <div class="card-title">TRAINING CONSOLE</div>
+            <div class="flex gap-3 items-center mb-4 flex-wrap">
+              <button class="btn btn-primary" id="btn-train" onclick="startTraining()">
+                🚀 Run Full Training Pipeline
+              </button>
+              <button class="btn btn-ghost btn-sm" onclick="document.getElementById('train-log').innerHTML=''">
+                🗑 Clear Log
+              </button>
+              <div class="text-xs text-muted">⚠ Training runs in background. Keep this page open or check status via
+                WebSocket.</div>
+            </div>
+            <div class="train-log" id="train-log">
+              <div class="log-info">[System] Training console ready. Click "Run Full Training Pipeline" to start.</div>
+              <div class="log-success">[Info] Algorithm 4 (LBPH) is already trained — recognizer.yml loaded.</div>
+            </div>
+          </div>
+
+          <!-- Dataset info -->
+          <div class="card">
+            <div class="card-title">DATASET STATUS</div>
+            <div class="grid-3" style="gap:16px;margin-top:4px">
+              <div>
+                <div class="text-xs text-muted mb-1">Weapons Dataset</div>
+                <div class="flex items-center gap-2">
+                  <div class="progress-wrap" style="flex:1">
+                    <div class="progress-bar" style="width:100%"></div>
+                  </div>
+                  <span class="text-xs font-mono" id="dataset-weapons-count">...</span>
+                </div>
+              </div>
+              <div>
+                <div class="text-xs text-muted mb-1">Violence Dataset</div>
+                <div class="flex items-center gap-2">
+                  <div class="progress-wrap" style="flex:1">
+                    <div class="progress-bar success" style="width:100%"></div>
+                  </div>
+                  <span class="text-xs font-mono" id="dataset-violence-count">...</span>
+                </div>
+              </div>
+              <div>
+                <div class="text-xs text-muted mb-1">Faces Dataset</div>
+                <div class="flex items-center gap-2">
+                  <div class="progress-wrap" style="flex:1">
+                    <div class="progress-bar" style="width:100%"></div>
+                  </div>
+                  <span class="text-xs font-mono" id="dataset-faces-count">...</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div><!-- /training -->
+
+
+        <!-- ══════════════════════════════
+           PAGE: SYSTEM STATUS
+      ══════════════════════════════ -->
+        <div class="page" id="page-status">
+          <div class="page-header">
+            <h1>System Status</h1>
+            <p>Engine health, model diagnostics, and resource monitoring</p>
+          </div>
+
+          <!-- Live metrics -->
+          <div class="section grid-4">
+            <div class="stat-card info">
+              <div class="stat-label">FPS</div>
+              <div class="stat-value" id="status-fps-val">—</div>
+            </div>
+            <div class="stat-card success">
+              <div class="stat-label">Frames</div>
+              <div class="stat-value" id="status-frames-val">—</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Faces</div>
+              <div class="stat-value" id="status-faces-val">—</div>
+            </div>
+            <div class="stat-card caution">
+              <div class="stat-label">IPETO</div>
+              <div class="stat-value" id="status-ipeto-val">—</div>
+            </div>
+          </div>
+
+          <div class="section grid-2">
+            <!-- Model status -->
+            <div class="card">
+              <div class="card-title">MODEL FILES</div>
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-sm font-bold">weapon_detector.pt</div>
+                    <div class="text-xs text-muted">YOLOv5 — Algorithm 2</div>
+                  </div>
+                  <div id="model-weapon"><span class="badge badge-muted">Unknown</span></div>
+                </div>
+                <div class="divider"></div>
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-sm font-bold">violence_model.h5</div>
+                    <div class="text-xs text-muted">MobileNetV2 — Algorithm 3</div>
+                  </div>
+                  <div id="model-violence"><span class="badge badge-muted">Unknown</span></div>
+                </div>
+                <div class="divider"></div>
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-sm font-bold">recognizer.yml</div>
+                    <div class="text-xs text-muted">LBPH — Algorithm 4</div>
+                  </div>
+                  <div id="model-face"><span class="badge badge-muted">Unknown</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Alert level -->
+            <div class="card">
+              <div class="card-title">CURRENT ALERT LEVEL</div>
+              <div style="text-align:center;padding:20px 0">
+                <div style="font-size:3rem;margin-bottom:12px">⚡</div>
+                <span class="badge badge-success" id="status-alert-val"
+                  style="font-size:1rem;padding:10px 28px">Observe</span>
+                <div class="text-xs text-muted mt-4">Algorithm 5 — if-elif decision logic</div>
+              </div>
+              <div class="divider mb-4 mt-2"></div>
+              <div style="display:flex;flex-direction:column;gap:8px;font-size:.78rem">
+                <div class="flex justify-between"><span class="text-muted">🔴 Danger</span><span>Weapon + (Suspect |
+                    Violence)</span></div>
+                <div class="flex justify-between"><span class="text-muted">🟠 Caution</span><span>Weapon OR Violence
+                    only</span></div>
+                <div class="flex justify-between"><span class="text-muted">🟡 Warning</span><span>Suspect + IPETO &gt;
+                    1</span></div>
+                <div class="flex justify-between"><span class="text-muted">🟢 Observe</span><span>No threats
+                    detected</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tech stack -->
+          <div class="card">
+            <div class="card-title">TECH STACK</div>
+            <div class="grid-4" style="gap:12px;margin-top:4px">
+              <div style="text-align:center;padding:12px;background:var(--bg-base);border-radius:8px">
+                <div style="font-size:1.5rem">🔦</div>
+                <div class="text-sm font-bold mt-2">OpenCV</div>
+                <div class="text-xs text-muted">Haar/LBPH</div>
+              </div>
+              <div style="text-align:center;padding:12px;background:var(--bg-base);border-radius:8px">
+                <div style="font-size:1.5rem">⚡</div>
+                <div class="text-sm font-bold mt-2">PyTorch</div>
+                <div class="text-xs text-muted">YOLOv5</div>
+              </div>
+              <div style="text-align:center;padding:12px;background:var(--bg-base);border-radius:8px">
+                <div style="font-size:1.5rem">🧠</div>
+                <div class="text-sm font-bold mt-2">TensorFlow</div>
+                <div class="text-xs text-muted">MobileNetV2</div>
+              </div>
+              <div style="text-align:center;padding:12px;background:var(--bg-base);border-radius:8px">
+                <div style="font-size:1.5rem">🌐</div>
+                <div class="text-sm font-bold mt-2">Flask + WS</div>
+                <div class="text-xs text-muted">API + Dashboard</div>
+              </div>
+            </div>
+          </div>
+        </div><!-- /status -->
+
+
+        <!-- ══════════════════════════════
+           PAGE: SETTINGS
+      ══════════════════════════════ -->
+        <div class="page" id="page-settings">
+          <div class="page-header">
+            <h1>Settings</h1>
+            <p>Configure stream source, detection thresholds, and alert parameters</p>
+          </div>
+
+          <div class="section grid-2">
+            <!-- Stream config -->
+            <div class="card">
+              <div class="card-title">STREAM SOURCE</div>
+              <div style="display:flex;flex-direction:column;gap:14px">
+                <div class="form-group">
+                  <label class="label">Camera Source</label>
+                  <select class="input select" id="setting-source">
+                    <option value="0">Webcam (Device 0)</option>
+                    <option value="1">Webcam (Device 1)</option>
+                    <option value="rtsp">RTSP Stream</option>
+                    <option value="dummy">Dummy (No Camera)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="label">RTSP URL (if RTSP selected)</label>
+                  <input type="text" class="input" id="setting-rtsp"
+                    placeholder="rtsp://admin:pass@192.168.1.1/stream" />
+                </div>
+                <div class="form-group">
+                  <label class="label">Target FPS</label>
+                  <input type="number" class="input" id="setting-fps" value="25" min="1" max="60" />
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="saveSettings()">💾 Save Stream Settings</button>
+              </div>
+            </div>
+
+            <!-- Detection thresholds -->
+            <div class="card">
+              <div class="card-title">DETECTION THRESHOLDS</div>
+              <div style="display:flex;flex-direction:column;gap:14px">
+                <div class="form-group">
+                  <label class="label">Weapon Confidence Threshold</label>
+                  <input type="range" id="thresh-weapon" min="0.1" max="0.99" step="0.01" value="0.5"
+                    oninput="document.getElementById('thresh-weapon-val').textContent = (this.value*100).toFixed(0)+'%'"
+                    style="width:100%;accent-color:var(--danger)" />
+                  <div class="flex justify-between text-xs text-muted"><span>10%</span><span
+                      id="thresh-weapon-val">50%</span><span>99%</span></div>
+                </div>
+                <div class="form-group">
+                  <label class="label">Violence Confidence Threshold</label>
+                  <input type="range" id="thresh-violence" min="0.1" max="0.99" step="0.01" value="0.5"
+                    oninput="document.getElementById('thresh-violence-val').textContent = (this.value*100).toFixed(0)+'%'"
+                    style="width:100%;accent-color:var(--caution)" />
+                  <div class="flex justify-between text-xs text-muted"><span>10%</span><span
+                      id="thresh-violence-val">50%</span><span>99%</span></div>
+                </div>
+                <div class="form-group">
+                  <label class="label">LBPH Max Distance (Face Match)</label>
+                  <input type="range" id="thresh-face" min="20" max="150" step="5" value="80"
+                    oninput="document.getElementById('thresh-face-val').textContent = this.value"
+                    style="width:100%;accent-color:var(--accent)" />
+                  <div class="flex justify-between text-xs text-muted"><span>20</span><span
+                      id="thresh-face-val">80</span><span>150</span></div>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="saveSettings()">💾 Save Threshold Settings</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Alert settings -->
+          <div class="card section">
+            <div class="card-title">ALERT CONFIGURATION</div>
+            <div class="grid-3" style="gap:14px;margin-top:4px">
+              <div class="form-group">
+                <label class="label">Alert Log File</label>
+                <input type="text" class="input" value="logs/alerts.json" readonly />
+              </div>
+              <div class="form-group">
+                <label class="label">Max Alerts in History</label>
+                <input type="number" class="input" value="200" id="setting-maxalerts" />
+              </div>
+              <div class="form-group">
+                <label class="label">WebSocket Emit Interval</label>
+                <input type="number" class="input" value="1" min="1" max="10" id="setting-ws-interval" />
+                <div class="text-xs text-muted mt-1">seconds between WS broadcasts</div>
+              </div>
+            </div>
+            <button class="btn btn-primary btn-sm mt-4" onclick="saveSettings()">💾 Save Alert Settings</button>
+          </div>
+        </div><!-- /settings -->
+
+      </main><!-- /page-content -->
+    </div><!-- /main-content -->
+  </div><!-- /app -->
+
+
+  <!-- ════════════════════════════════════
+     MODALS
+════════════════════════════════════ -->
+
+  <!-- Add Suspect Modal -->
+  <div class="modal-overlay" id="modal-add-suspect" onclick="if(event.target===this)closeModal('modal-add-suspect')">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title">🚨 Add Suspect / Person</div>
+        <button class="modal-close" onclick="closeModal('modal-add-suspect')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="label">Full Name</label>
+          <input type="text" class="input" id="input-suspect-name" placeholder="e.g. John Doe" />
+        </div>
+        <div class="form-group">
+          <label class="label">Role</label>
+          <select class="input select" id="input-suspect-role">
+            <option value="1">🚨 Suspect</option>
+            <option value="0">🛡 Law Enforcer</option>
+          </select>
+        </div>
+        <div style="background:var(--bg-base);border-radius:8px;padding:12px;font-size:.78rem;color:var(--text-muted)">
+          ℹ️ After adding, place photos in <span class="font-mono">datasets/faces/{new_id}/</span> and retrain Algorithm
+          4.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-add-suspect')">Cancel</button>
+        <button class="btn btn-danger btn-sm" onclick="submitAddSuspect()">Add Person</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Law Enforcer (reuse add suspect with different defaults) -->
+  <div class="modal-overlay" id="modal-add-law" onclick="if(event.target===this)closeModal('modal-add-law')">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title">🛡 Add Law Enforcer</div>
+        <button class="modal-close" onclick="closeModal('modal-add-law')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="label">Full Name / Badge ID</label>
+          <input type="text" class="input" id="input-law-name" placeholder="e.g. Officer Singh" />
+        </div>
+        <div
+          style="background:var(--observe-glow);border-radius:8px;padding:12px;font-size:.78rem;color:var(--observe)">
+          ✅ Law enforcers are tracked and excluded from IPETO count. IPETO = Total faces − Known Law Enforcers.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" onclick="closeModal('modal-add-law')">Cancel</button>
+        <button class="btn btn-success btn-sm" onclick="submitAddLaw()">Add Enforcer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+
+  <!-- ════════════════════════════════════
+     SCRIPTS
+════════════════════════════════════ -->
+  <script src="/static/js/app.js"></script>
+  <script>
+    // ── Extra helpers not in app.js ─────────────────────────
+    function openAddLawModal() {
+      document.getElementById('modal-add-law')?.classList.add('open');
+    }
+    function submitAddLaw() {
+      const name = document.getElementById('input-law-name')?.value.trim();
+      if (!name) { showToast('danger', 'Please enter a name'); return; }
+      fetch('/api/suspects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, role: 0 }),
+      }).then(r => r.json()).then(data => {
+        showToast('success', data.message || 'Law enforcer added');
+        closeModal('modal-add-law');
+        document.getElementById('input-law-name').value = '';
+        if (typeof loadSuspectsFromDB === 'function') loadSuspectsFromDB();
+      }).catch(() => showToast('danger', 'Request failed'));
+    }
+
+    function exportAlerts() {
+      const rows = document.querySelectorAll('#alert-tbody tr');
+      let csv = 'Timestamp,AlertLevel,Weapon,Violence,IPETO,FPS,Frames\n';
+      rows.forEach(r => {
+        const cells = r.querySelectorAll('td');
+        if (cells.length > 1) {
+          csv += Array.from(cells).map(c => `"${c.textContent.trim()}"`).join(',') + '\n';
+        }
+      });
+      const a = document.createElement('a');
+      a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+      a.download = `cms_alerts_${Date.now()}.csv`;
+      a.click();
+    }
+
+    // Update sidebar badge and suspect counts on every state change
+    const _orig = window.updateDashboard || function () { };
+    const _baseUpdate = window.updateDashboard;
+    window.updateDashboard = function () {
+      _baseUpdate && _baseUpdate();
+      // Sidebar alert badge
+      const cnt = document.getElementById('sidebar-alert-count');
+      if (cnt) cnt.textContent = CMS.alertHistory.length;
+      // Suspect page counters
+      const faces = CMS.state.faceResults || [];
+      const setEl2 = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setEl2('suspect-count', faces.filter(f => f.flag === 1).length);
+      setEl2('law-count', faces.filter(f => f.flag === 0).length);
+      setEl2('unknown-count', faces.filter(f => f.flag === -1 || f.name === 'Unknown').length);
+      // Update feed fps badge
+      const fpsBadge = document.getElementById('feed-fps-badge');
+      if (fpsBadge) fpsBadge.textContent = CMS.state.fps.toFixed(1) + ' FPS';
+      // Update progress bars
+      const wd = document.getElementById('wd-progress');
+      const abd = document.getElementById('abd-progress');
+      if (wd) wd.style.width = (CMS.state.weaponConf * 100).toFixed(0) + '%';
+      if (abd) abd.style.width = (CMS.state.violenceConf * 100).toFixed(0) + '%';
+      // load face DB table on suspect page
+      loadFaceDatabase();
+    };
+
+    function loadFaceDatabase() {
+      fetch('/api/alerts')
+        .then(r => r.json())
+        .then(data => {
+          const labelMap = data.face_labels || {};
+          const tbody = document.getElementById('db-tbody');
+          if (!tbody) return;
+          const entries = Object.entries(labelMap);
+          if (!entries.length) { tbody.innerHTML = '<tr><td colspan="4"><div class="empty-state"><div class="empty-title">Train LBPH to populate</div></div></td></tr>'; return; }
+          tbody.innerHTML = entries.map(([id, info]) => `
+          <tr>
+            <td class="font-mono text-xs">#${id}</td>
+            <td class="font-bold">${info.name || '—'}</td>
+            <td><span class="badge ${info.flag === 1 ? 'badge-danger' : 'badge-success'}">${info.flag === 1 ? '🚨 Suspect' : '🛡 Law'}</span></td>
+            <td><span class="badge badge-success">Enrolled</span></td>
+          </tr>
+        `).join('');
+        }).catch(() => { });
+    }
+  </script>
+</body>
+
+</html>

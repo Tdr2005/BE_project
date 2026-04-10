@@ -1,0 +1,39 @@
+# Python Virtual Environments
+.venv/
+venv/
+env/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+
+# Model Weights (Large binaries)
+*.pt
+*.h5
+*.pkl
+crime_monitoring_system/models/*.pt
+crime_monitoring_system/models/*.h5
+
+# SQLite Database
+*.db
+*.db-shm
+*.db-wal
+
+# Datasets and Artifacts
+datasets/
+crime_monitoring_system/datasets/
+runs/
+crime_monitoring_system/runs/
+logs/
+crime_monitoring_system/logs/
+
+# Documents & PDFs
+*.pdf
+temp_base_paper.txt
+report
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CrimeWatch — Login</title>
+    <meta name="description" content="Real-Time Crime Monitoring System — Secure Login" />
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔒</text></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet" />
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg: #080b12;
+            --surface: #0e1220;
+            --card: #131929;
+            --border: #1e2d47;
+            --accent: #3b82f6;
+            --accent-dim: rgba(59, 130, 246, .18);
+            --danger: #ef4444;
+            --observe: #22c55e;
+            --text: #f0f4ff;
+            --muted: #8da3c4;
+            --dimmer: #4a6080;
+        }
+
+        html,
+        body {
+            height: 100%;
+            font-family: 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ── animated grid background ── */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(59, 130, 246, .04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(59, 130, 246, .04) 1px, transparent 1px);
+            background-size: 48px 48px;
+            animation: gridMove 20s linear infinite;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        @keyframes gridMove {
+            from {
+                background-position: 0 0
+            }
+
+            to {
+                background-position: 0 48px
+            }
+        }
+
+        /* Radial glow */
+        body::after {
+            content: '';
+            position: fixed;
+            top: -20%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 700px;
+            height: 500px;
+            background: radial-gradient(ellipse, rgba(59, 130, 246, .12) 0%, transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .page {
+            position: relative;
+            z-index: 1;
+            min-height: 100vh;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+        }
+
+        /* ── LEFT hero panel ── */
+        .hero {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 60px 64px;
+            border-right: 1px solid var(--border);
+            background: linear-gradient(160deg, rgba(59, 130, 246, .06) 0%, transparent 60%);
+        }
+
+        .logo-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 56px;
+        }
+
+        .logo-icon {
+            width: 46px;
+            height: 46px;
+            background: linear-gradient(135deg, #ef4444, #f97316);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.4rem;
+            box-shadow: 0 0 24px rgba(239, 68, 68, .3);
+        }
+
+        .logo-name {
+            font-size: 1.2rem;
+            font-weight: 800;
+        }
+
+        .logo-sub {
+            font-size: .7rem;
+            color: var(--dimmer);
+            text-transform: uppercase;
+            letter-spacing: .1em;
+            margin-top: 2px;
+        }
+
+        .hero-headline {
+            font-size: 2.6rem;
+            font-weight: 900;
+            line-height: 1.15;
+            margin-bottom: 20px;
+            letter-spacing: -.02em;
+        }
+
+        .hero-headline span {
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .hero-sub {
+            font-size: .95rem;
+            color: var(--muted);
+            line-height: 1.7;
+            max-width: 380px;
+            margin-bottom: 48px;
+        }
+
+        /* Feature list */
+        .features {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .feat {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+            padding: 14px 16px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            transition: border-color .2s, transform .2s;
+        }
+
+        .feat:hover {
+            border-color: rgba(59, 130, 246, .4);
+            transform: translateX(4px);
+        }
+
+        .feat-icon {
+            font-size: 1.3rem;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .feat-title {
+            font-size: .85rem;
+            font-weight: 700;
+            margin-bottom: 2px;
+        }
+
+        .feat-desc {
+            font-size: .75rem;
+            color: var(--muted);
+            line-height: 1.5;
+        }
+
+        /* Stat pills */
+        .stat-row {
+            display: flex;
+            gap: 12px;
+            margin-top: 32px;
+            flex-wrap: wrap;
+        }
+
+        .stat-pill {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 99px;
+            padding: 6px 16px;
+            font-size: .75rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .dot-g {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--observe);
+            box-shadow: 0 0 8px var(--observe);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1
+            }
+
+            50% {
+                opacity: .4
+            }
+        }
+
+        /* ── RIGHT login panel ── */
+        .login-panel {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 60px 64px;
+        }
+
+        .login-box {
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .login-title {
+            font-size: 1.6rem;
+            font-weight: 800;
+            margin-bottom: 6px;
+        }
+
+        .login-sub {
+            font-size: .85rem;
+            color: var(--muted);
+            margin-bottom: 36px;
+        }
+
+        .form {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .field label {
+            font-size: .78rem;
+            font-weight: 600;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: .06em;
+        }
+
+        .input-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .input-icon {
+            position: absolute;
+            left: 14px;
+            font-size: 1rem;
+            pointer-events: none;
+            opacity: .5;
+        }
+
+        .field input {
+            width: 100%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 14px 12px 42px;
+            color: var(--text);
+            font-size: .88rem;
+            font-family: inherit;
+            outline: none;
+            transition: border-color .2s, box-shadow .2s;
+        }
+
+        .field input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, .15);
+        }
+
+        .field input::placeholder {
+            color: var(--dimmer);
+        }
+
+        .remember-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: .8rem;
+        }
+
+        .remember-row label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--muted);
+            cursor: pointer;
+        }
+
+        .remember-row input[type=checkbox] {
+            accent-color: var(--accent);
+            width: 14px;
+            height: 14px;
+        }
+
+        .forgot {
+            color: var(--accent);
+            cursor: pointer;
+            font-size: .78rem;
+        }
+
+        .forgot:hover {
+            text-decoration: underline;
+        }
+
+        .btn-login {
+            width: 100%;
+            padding: 13px;
+            background: linear-gradient(135deg, var(--accent), #2563eb);
+            color: #fff;
+            font-size: .9rem;
+            font-weight: 700;
+            font-family: inherit;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            letter-spacing: .02em;
+            transition: all .2s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-login::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(135deg, rgba(255, 255, 255, .1), transparent);
+            opacity: 0;
+            transition: opacity .2s;
+        }
+
+        .btn-login:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 8px 24px rgba(59, 130, 246, .35);
+        }
+
+        .btn-login:hover::before {
+            opacity: 1;
+        }
+
+        .btn-login:active {
+            transform: translateY(0);
+        }
+
+        .btn-login:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: var(--dimmer);
+            font-size: .75rem;
+        }
+
+        .divider::before,
+        .divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: var(--border);
+        }
+
+        .btn-demo {
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            color: var(--muted);
+            font-size: .85rem;
+            font-weight: 600;
+            font-family: inherit;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all .2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-demo:hover {
+            border-color: var(--accent);
+            color: var(--text);
+            background: var(--accent-dim);
+        }
+
+        .error-msg {
+            background: rgba(239, 68, 68, .1);
+            border: 1px solid rgba(239, 68, 68, .3);
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: .8rem;
+            color: #ef4444;
+            display: none;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .error-msg.show {
+            display: flex;
+        }
+
+        .success-msg {
+            background: rgba(34, 197, 94, .1);
+            border: 1px solid rgba(34, 197, 94, .3);
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: .8rem;
+            color: var(--observe);
+            display: none;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .success-msg.show {
+            display: flex;
+        }
+
+        .footer-note {
+            margin-top: 28px;
+            text-align: center;
+            font-size: .73rem;
+            color: var(--dimmer);
+        }
+
+        /* Badge "default creds" */
+        .creds-hint {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 14px;
+            font-size: .75rem;
+            color: var(--muted);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .creds-hint strong {
+            color: var(--text);
+        }
+
+        .creds-hint .mono {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--accent);
+        }
+
+        /* Loading spinner */
+        .spinner {
+            display: none;
+            width: 18px;
+            height: 18px;
+            border: 2px solid rgba(255, 255, 255, .3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin .7s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* Responsive */
+        @media (max-width: 900px) {
+            .page {
+                grid-template-columns: 1fr;
+            }
+
+            .hero {
+                display: none;
+            }
+
+            .login-panel {
+                padding: 40px 24px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="page">
+
+        <!-- ── LEFT: Hero Panel ── -->
+        <div class="hero">
+            <div class="logo-row">
+                <div class="logo-icon">🔒</div>
+                <div>
+                    <div class="logo-name">CrimeWatch</div>
+                    <div class="logo-sub">Crime Monitoring System</div>
+                </div>
+            </div>
+
+            <h1 class="hero-headline">
+                AI-Powered<br />
+                <span>Real-Time</span><br />
+                Surveillance
+            </h1>
+            <p class="hero-sub">
+                Advanced threat detection using YOLOv5, MobileNetV2, and LBPH face recognition.
+                Monitor live feeds with instant alerts and automated suspect identification.
+            </p>
+
+            <div class="features">
+                <div class="feat">
+                    <div class="feat-icon">🎯</div>
+                    <div>
+                        <div class="feat-title">Weapon Detection</div>
+                        <div class="feat-desc">YOLOv5 detects guns & knives in real-time at 416×416px with &gt;20 FPS
+                        </div>
+                    </div>
+                </div>
+                <div class="feat">
+                    <div class="feat-icon">⚡</div>
+                    <div>
+                        <div class="feat-title">Violence Detection</div>
+                        <div class="feat-desc">MobileNetV2 identifies abnormal behavior from CCTV frames at 128×128px
+                        </div>
+                    </div>
+                </div>
+                <div class="feat">
+                    <div class="feat-icon">👤</div>
+                    <div>
+                        <div class="feat-title">Face Recognition</div>
+                        <div class="feat-desc">LBPH recognizer matches suspects from an enrolled database in
+                            milliseconds</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="stat-row">
+                <div class="stat-pill">
+                    <div class="dot-g"></div> Live Monitoring
+                </div>
+                <div class="stat-pill">⚡ &gt;20 FPS</div>
+                <div class="stat-pill">🤖 5 Algorithms</div>
+                <div class="stat-pill">🔌 WebSocket</div>
+            </div>
+        </div>
+
+        <!-- ── RIGHT: Login Panel ── -->
+        <div class="login-panel">
+            <div class="login-box">
+
+                <div class="login-title">Welcome back</div>
+                <div class="login-sub">Sign in to access the monitoring dashboard</div>
+
+                <div id="error-msg" class="error-msg">
+                    <span>⚠</span> <span id="error-text">Invalid credentials. Please try again.</span>
+                </div>
+                <div id="success-msg" class="success-msg">
+                    <span>✅</span> Authenticated — redirecting to dashboard…
+                </div>
+
+                <form class="form" id="login-form" onsubmit="handleLogin(event)">
+                    <div class="field">
+                        <label for="username">Username</label>
+                        <div class="input-wrap">
+                            <span class="input-icon">👤</span>
+                            <input type="text" id="username" placeholder="admin" autocomplete="username" required />
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="input-wrap">
+                            <span class="input-icon">🔑</span>
+                            <input type="password" id="password" placeholder="••••••••" autocomplete="current-password"
+                                required />
+                        </div>
+                    </div>
+
+                    <div class="remember-row">
+                        <label>
+                            <input type="checkbox" id="remember" />
+                            Remember me
+                        </label>
+                        <span class="forgot" onclick="showHint()">Forgot password?</span>
+                    </div>
+
+                    <button type="submit" class="btn-login" id="btn-login">
+                        <span id="btn-text">Sign In →</span>
+                        <div class="spinner" id="spinner"></div>
+                    </button>
+                </form>
+
+                <div class="divider" style="margin:20px 0">or</div>
+
+                <button class="btn-demo" onclick="fillDemo()">
+                    🚀 Use Demo Credentials
+                </button>
+
+                <div class="footer-note" style="margin-top:20px">
+                    Default: <span style="color:var(--accent);font-family:'JetBrains Mono',monospace">admin /
+                        cms2024</span>
+                </div>
+
+                <div class="footer-note" style="margin-top:32px">
+                    © 2024 CrimeWatch · Real-Time Crime Monitoring System<br />
+                    <span style="color:#2a3f5f">BE Project — AI/ML Surveillance</span>
+                </div>
+
+            </div>
+        </div>
+
+    </div><!-- /page -->
+
+    <script>
+        // ── Demo credentials ──
+        const DEMO_USER = 'admin';
+        const DEMO_PASS = 'cms2024';
+
+        // Pre-fill if remember me was checked
+        window.addEventListener('DOMContentLoaded', () => {
+            const saved = localStorage.getItem('cms_remember');
+            if (saved) {
+                document.getElementById('username').value = saved;
+                document.getElementById('remember').checked = true;
+            }
+        });
+
+        function fillDemo() {
+            document.getElementById('username').value = DEMO_USER;
+            document.getElementById('password').value = DEMO_PASS;
+            document.getElementById('username').focus();
+        }
+
+        function showHint() {
+            const err = document.getElementById('error-msg');
+            const errTxt = document.getElementById('error-text');
+            errTxt.textContent = 'Default credentials: admin / cms2024';
+            err.style.background = 'rgba(59,130,246,.1)';
+            err.style.borderColor = 'rgba(59,130,246,.3)';
+            err.style.color = '#60a5fa';
+            err.classList.add('show');
+            setTimeout(() => {
+                err.classList.remove('show');
+                err.style.background = '';
+                err.style.borderColor = '';
+                err.style.color = '';
+            }, 4000);
+        }
+
+        function setLoading(on) {
+            const btn = document.getElementById('btn-login');
+            const btnText = document.getElementById('btn-text');
+            const spinner = document.getElementById('spinner');
+            btn.disabled = on;
+            btnText.style.display = on ? 'none' : '';
+            spinner.style.display = on ? 'block' : 'none';
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value;
+            const remember = document.getElementById('remember').checked;
+
+            // Hide previous messages
+            document.getElementById('error-msg').classList.remove('show');
+            document.getElementById('success-msg').classList.remove('show');
+            setLoading(true);
+
+            // POST to Flask /api/login
+            try {
+                const res = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password }),
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    if (remember) localStorage.setItem('cms_remember', username);
+                    else localStorage.removeItem('cms_remember');
+
+                    document.getElementById('success-msg').classList.add('show');
+                    setTimeout(() => { window.location.href = '/'; }, 1200);
+                } else {
+                    document.getElementById('error-text').textContent = data.message || 'Invalid credentials.';
+                    document.getElementById('error-msg').classList.add('show');
+                    setLoading(false);
+                    document.getElementById('password').value = '';
+                    document.getElementById('password').focus();
+                }
+            } catch (err) {
+                // If backend not reachable, use client-side check as fallback
+                if (username === DEMO_USER && password === DEMO_PASS) {
+                    sessionStorage.setItem('cms_auth', '1');
+                    if (remember) localStorage.setItem('cms_remember', username);
+                    document.getElementById('success-msg').classList.add('show');
+                    setTimeout(() => { window.location.href = '/'; }, 1200);
+                } else {
+                    document.getElementById('error-text').textContent = 'Login failed. Check server connection.';
+                    document.getElementById('error-msg').classList.add('show');
+                    setLoading(false);
+                }
+            }
+        }
+    </script>
+</body>
+
+</html>
